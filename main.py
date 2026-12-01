@@ -89,6 +89,9 @@ class Agent:
         self.epsilon= 0.1
         self.num_actions = len(self.actions)
 
+    def set_eps(self,epsilon):
+        self.epsilon = epsilon
+
     def select_action(self,state):
         if np.random.rand() < self.epsilon:
             return np.random.randint(self.num_actions)
@@ -103,15 +106,16 @@ class Agent:
     def get_actions(self):
         return self.actions
 
-def agent_control(env, agent, n , alpha):
+def agent_control(env, agent, n , alpha, gamma, epsilon, RUNS= 5, EPISODES = 200):
+    agent.set_eps(epsilon)
 
-    GAMMA = 0.95
     EPISODES = 30
     RUNS = 100
 
     episode_steps = np.zeros((RUNS, EPISODES))
 
     for run in range(RUNS):
+        np.random.seed(run)
         env.run_reset()
         for episode in range(EPISODES):
             env.reset()
@@ -135,9 +139,9 @@ def agent_control(env, agent, n , alpha):
                 if tau>=0:
                     G = 0 
                     for i in range(tau+1, min(tau+n,T)+1):
-                        G+=((GAMMA**(i-tau-1))*rewards[i])
+                        G+=((gamma**(i-tau-1))*rewards[i])
                     if tau+n<T:
-                        G+= ((GAMMA ** n) * env.qvals[states[tau+n]][actions[tau+n]])
+                        G+= ((gamma ** n) * env.qvals[states[tau+n]][actions[tau+n]])
                     s = states[tau]
                     a = actions[tau]
                     env.qvals[s][a]+= alpha * (G-env.qvals[s][a])
@@ -155,18 +159,189 @@ def agent_control(env, agent, n , alpha):
     
 
 def main():
+
     env = environment()
     agent = Agent(env)
-    N = 50
-    ALPHA = 0.1
-    avg_steps = agent_control(env, agent, N, ALPHA)
-    plt.plot(avg_steps)
+
+    # ---------------------------------
+    # DEFAULT PARAMETERS
+    # ---------------------------------
+
+    DEFAULT_GAMMA = 0.95
+    DEFAULT_ALPHA = 0.1
+    DEFAULT_EPSILON = 0.1
+
+    # ---------------------------------
+    # GRID SEARCH PARAMETERS
+    # ---------------------------------
+
+    n_values = [1, 5, 50, 200]
+
+    gamma_values = np.round(np.arange(0.19, 1.01, 0.19), 2)
+
+    alpha_values = [0.1, 0.5, 0.9]
+
+    epsilon_values = [0.01,0.1, 0.25]
+
+    # Smaller experiment for grid search
+    GRID_RUNS = 5
+    GRID_EPISODES = 200
+
+    # Evaluate performance using the last 50 episodes
+    EVAL_EPISODES = 50
+
+    best_score = float('inf')
+    best_params = None
+
+    # ---------------------------------
+    # GRID SEARCH
+    # ---------------------------------
+
+    total_combinations = (
+        len(n_values) *
+        len(gamma_values) *
+        len(alpha_values) *
+        len(epsilon_values)
+    )
+
+    count = 0
+
+    for n in n_values:
+        for gamma in gamma_values:
+            for alpha in alpha_values:
+                for epsilon in epsilon_values:
+
+                    count += 1
+
+                    # Same random seed for comparable experiments
+                    np.random.seed(655)
+
+                    avg_steps = agent_control(
+                        env,
+                        agent,
+                        n,
+                        alpha,
+                        gamma,
+                        epsilon,
+                        RUNS=GRID_RUNS,
+                        EPISODES=GRID_EPISODES
+                    )
+
+                    # Average steps over final episodes
+                    score = np.mean(avg_steps[-EVAL_EPISODES:])
+
+                    if score < best_score:
+
+                        best_score = score
+
+                        best_params = {
+                            'n': n,
+                            'gamma': gamma,
+                            'alpha': alpha,
+                            'epsilon': epsilon
+                        }
+
+                    print(
+                        f"{count}/{total_combinations} | "
+                        f"n={n}, gamma={gamma}, "
+                        f"alpha={alpha}, epsilon={epsilon} | "
+                        f"Score={score:.2f}"
+                    )
+
+    # ---------------------------------
+    # PRINT BEST PARAMETERS
+    # ---------------------------------
+
+    print("\n========== BEST PARAMETERS ==========")
+
+    for param, value in best_params.items():
+        print(f"{param}: {value}")
+
+    print(f"Average steps: {best_score:.2f}")
+
+    # ---------------------------------
+    # FINAL EVALUATION
+    # ---------------------------------
+
+    FINAL_RUNS = 100
+    FINAL_EPISODES = 500
+
+    # Baseline n-step SARSA curves
+    baseline_n = [1, 5, 50]
+
+    plt.figure(figsize=(10, 6))
+
+    for n in baseline_n:
+
+        np.random.seed(655)
+
+        curve = agent_control(
+            env,
+            agent,
+            n,
+            DEFAULT_ALPHA,
+            DEFAULT_GAMMA,
+            DEFAULT_EPSILON,
+            RUNS=FINAL_RUNS,
+            EPISODES=FINAL_EPISODES
+        )
+
+        plt.plot(
+            curve,
+            label=f"n={n} (default parameters)"
+        )
+
+    # ---------------------------------
+    # BEST GRID-SEARCH RESULT
+    # ---------------------------------
+
+    np.random.seed(655)
+
+    best_curve = agent_control(
+        env,
+        agent,
+        best_params['n'],
+        best_params['alpha'],
+        best_params['gamma'],
+        best_params['epsilon'],
+        RUNS=FINAL_RUNS,
+        EPISODES=FINAL_EPISODES
+    )
+
+    plt.plot(
+        best_curve,
+        linewidth=2.5,
+        linestyle='--',
+        label=(
+            f"Best: n={best_params['n']}, "
+            f"gamma={best_params['gamma']}, "
+            f"alpha={best_params['alpha']}, "
+            f"epsilon={best_params['epsilon']}"
+        )
+    )
+
+    # ---------------------------------
+    # PLOT
+    # ---------------------------------
+
     plt.xlabel("Episode")
     plt.ylabel("Average Steps per Episode")
-    plt.title(f"{N}-step SARSA (alpha={ALPHA})")
+
+    plt.title("n-step SARSA: Grid Search Results")
+
+    plt.legend()
     plt.grid(True)
+    plt.tight_layout()
     plt.show()
-    env.display_maze()
+
+    print("\nFinal evaluation:")
+    print(
+        "Best configuration average steps over last 50 episodes:",
+        np.mean(best_curve[-50:])
+    )
+
+
 
 if __name__ == '__main__':
     main()
+
