@@ -164,41 +164,45 @@ def main():
     agent = Agent(env)
 
     # ---------------------------------
-    # DEFAULT PARAMETERS
+    # FIXED PARAMETERS
     # ---------------------------------
 
     DEFAULT_GAMMA = 0.95
     DEFAULT_ALPHA = 0.1
     DEFAULT_EPSILON = 0.1
 
+    fixed_n = [1, 5, 50, 200]
+    search_n = [1, 5, 50, 200]
+
     # ---------------------------------
     # GRID SEARCH PARAMETERS
     # ---------------------------------
 
-    n_values = [1, 5, 50, 200]
-
     gamma_values = np.round(np.arange(0.19, 1.01, 0.19), 2)
-
     alpha_values = [0.1, 0.5, 0.9]
+    epsilon_values = [0.01, 0.1, 0.25]
 
-    epsilon_values = [0.01,0.1, 0.25]
-
-    # Smaller experiment for grid search
-    GRID_RUNS = 5
+    GRID_RUNS = 50
     GRID_EPISODES = 200
-
-    # Evaluate performance using the last 50 episodes
     EVAL_EPISODES = 50
 
-    best_score = float('inf')
-    best_params = None
+    fixed_params = {}
+    best_params = {}
+    best_scores = {}
+
+    for n in fixed_n:
+        fixed_params[n] = {
+            'gamma': DEFAULT_GAMMA,
+            'alpha': DEFAULT_ALPHA,
+            'epsilon': DEFAULT_EPSILON
+        }
 
     # ---------------------------------
     # GRID SEARCH
     # ---------------------------------
 
     total_combinations = (
-        len(n_values) *
+        len(search_n) *
         len(gamma_values) *
         len(alpha_values) *
         len(epsilon_values)
@@ -206,14 +210,17 @@ def main():
 
     count = 0
 
-    for n in n_values:
+    for n in search_n:
+
+        best_scores[n] = float('inf')
+        best_params[n] = None
+
         for gamma in gamma_values:
             for alpha in alpha_values:
                 for epsilon in epsilon_values:
 
                     count += 1
 
-                    # Same random seed for comparable experiments
                     np.random.seed(655)
 
                     avg_steps = agent_control(
@@ -227,15 +234,13 @@ def main():
                         EPISODES=GRID_EPISODES
                     )
 
-                    # Average steps over final episodes
-                    score = np.mean(avg_steps[-EVAL_EPISODES:])
+                    score = np.mean(avg_steps)
 
-                    if score < best_score:
+                    if score < best_scores[n]:
 
-                        best_score = score
+                        best_scores[n] = score
 
-                        best_params = {
-                            'n': n,
+                        best_params[n] = {
                             'gamma': gamma,
                             'alpha': alpha,
                             'epsilon': epsilon
@@ -249,15 +254,19 @@ def main():
                     )
 
     # ---------------------------------
-    # PRINT BEST PARAMETERS
+    # PRINT OPTIMIZED PARAMETERS
     # ---------------------------------
 
-    print("\n========== BEST PARAMETERS ==========")
+    print("\n========== BEST HYPERPARAMETERS ==========")
 
-    for param, value in best_params.items():
-        print(f"{param}: {value}")
+    for n in search_n:
 
-    print(f"Average steps: {best_score:.2f}")
+        print(f"\nn = {n}")
+
+        for param, value in best_params[n].items():
+            print(f"{param}: {value}")
+
+        print(f"Grid search score: {best_scores[n]:.2f}")
 
     # ---------------------------------
     # FINAL EVALUATION
@@ -266,59 +275,62 @@ def main():
     FINAL_RUNS = 100
     FINAL_EPISODES = 500
 
-    # Baseline n-step SARSA curves
-    baseline_n = [1, 5, 50]
+    final_scores = {}
 
-    plt.figure(figsize=(10, 6))
+    # Unique n values
+    n_values = sorted(set(fixed_n + search_n))
 
-    for n in baseline_n:
+    colors = {
+        n: f"C{i}" for i, n in enumerate(n_values)
+    }
 
-        np.random.seed(655)
-
-        curve = agent_control(
-            env,
-            agent,
-            n,
-            DEFAULT_ALPHA,
-            DEFAULT_GAMMA,
-            DEFAULT_EPSILON,
-            RUNS=FINAL_RUNS,
-            EPISODES=FINAL_EPISODES
-        )
-
-        plt.plot(
-            curve,
-            label=f"n={n} (default parameters)"
-        )
+    plt.figure(figsize=(12, 7))
 
     # ---------------------------------
-    # BEST GRID-SEARCH RESULT
+    # PLOT FIXED AND OPTIMIZED CURVES
     # ---------------------------------
 
-    np.random.seed(655)
+    configurations = [
+        ('Fixed', fixed_n, fixed_params, '--'),
+        ('Optimized', search_n, best_params, '-')
+    ]
 
-    best_curve = agent_control(
-        env,
-        agent,
-        best_params['n'],
-        best_params['alpha'],
-        best_params['gamma'],
-        best_params['epsilon'],
-        RUNS=FINAL_RUNS,
-        EPISODES=FINAL_EPISODES
-    )
+    for method, n_list, param_dict, linestyle in configurations:
 
-    plt.plot(
-        best_curve,
-        linewidth=2.5,
-        linestyle='--',
-        label=(
-            f"Best: n={best_params['n']}, "
-            f"gamma={best_params['gamma']}, "
-            f"alpha={best_params['alpha']}, "
-            f"epsilon={best_params['epsilon']}"
-        )
-    )
+        for n in n_list:
+
+            params = param_dict[n]
+
+            np.random.seed(655)
+
+            curve = agent_control(
+                env,
+                agent,
+                n,
+                params['alpha'],
+                params['gamma'],
+                params['epsilon'],
+                RUNS=FINAL_RUNS,
+                EPISODES=FINAL_EPISODES
+            )
+
+            final_scores[(n, method)] = {
+                'overall': np.mean(curve),
+            }
+
+            plt.plot(
+                np.arange(1, len(curve) + 1),
+                curve,
+                color=colors[n],
+                linewidth=2,
+                linestyle=linestyle,
+                label=(
+                    f"n={n} ({method}), "
+                    f"γ={params['gamma']}, "
+                    f"α={params['alpha']}, "
+                    f"ε={params['epsilon']}"
+                )
+            )
 
     # ---------------------------------
     # PLOT
@@ -326,22 +338,36 @@ def main():
 
     plt.xlabel("Episode")
     plt.ylabel("Average Steps per Episode")
-
-    plt.title("n-step SARSA: Grid Search Results")
+    plt.title("n-step SARSA: Fixed vs Optimized Parameters")
 
     plt.legend()
-    plt.grid(True)
+    plt.xlim(left=2)
+    plt.grid(True, alpha=0.3)
     plt.tight_layout()
     plt.show()
 
-    print("\nFinal evaluation:")
-    print(
-        "Best configuration average steps over last 50 episodes:",
-        np.mean(best_curve[-50:])
-    )
+    # ---------------------------------
+    # PRINT FINAL RESULTS
+    # ---------------------------------
 
+    print("\n========== FINAL EVALUATION ==========")
+
+    for n in n_values:
+
+        for method in ['Fixed', 'Optimized']:
+
+            if (n, method) not in final_scores:
+                continue
+
+            scores = final_scores[(n, method)]
+
+            print(
+                f"n={n:3} | "
+                f"{method:9} | "
+                f"Overall average: {scores['overall']:.2f} | "
+                
+            )
 
 
 if __name__ == '__main__':
     main()
-
