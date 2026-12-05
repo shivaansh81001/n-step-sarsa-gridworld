@@ -45,7 +45,7 @@ class environment:
         return self.curr_state, r
 
 
-    def run_reset(self):
+    def run_reset(self,gamma):
         self.qvals[:] = 0
 
     def reset(self):
@@ -115,8 +115,7 @@ def agent_control(env, agent, n , alpha, gamma, epsilon, RUNS= 5, EPISODES = 200
     episode_steps = np.zeros((RUNS, EPISODES))
 
     for run in range(RUNS):
-        np.random.seed(run)
-        env.run_reset()
+        env.run_reset(gamma)
         for episode in range(EPISODES):
             env.reset()
             states = [env.get_curr_state()]
@@ -301,7 +300,7 @@ def main():
 
             params = param_dict[n]
 
-            np.random.seed(655)
+            np.random.seed(420)
 
             curve = agent_control(
                 env,
@@ -341,7 +340,7 @@ def main():
     plt.title("n-step SARSA: Fixed vs Optimized Parameters")
 
     plt.legend()
-    plt.xlim(left=2)
+    plt.xlim(left=1)
     plt.grid(True, alpha=0.3)
     plt.tight_layout()
     plt.show()
